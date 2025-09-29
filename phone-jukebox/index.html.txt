@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Phone Jukebox</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg:#0f0f12; --panel:#141418; --accent:#ff6b6b; --muted:#9aa0a6;
+      --paper:#f9f7ee;
+    }
+    *{box-sizing:border-box}
+    body{
+      font-family: Inter, system-ui, Arial;
+      background: linear-gradient(180deg,#07070a 0%, #0f0f12 100%);
+      color: var(--paper);
+      margin:0; padding:32px;
+      display:flex; justify-content:center;
+    }
+    .wrap{
+      width:100%; max-width:980px; display:grid;
+      grid-template-columns: 1fr 360px; gap:28px;
+      align-items:start;
+    }
+
+    /* Notebook */
+    .notebook{
+      background: linear-gradient(180deg,#fff,#f2efdc);
+      padding:18px; border-radius:10px; color:#222;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      min-height:420px;
+    }
+    .notebook h2{margin:0 0 8px 0; font-size:20px}
+    .note-list{margin-top:10px}
+    .note{
+      border:1px dashed rgba(0,0,0,0.06); padding:10px; margin-bottom:10px;
+      background: rgba(255,255,255,0.45); border-radius:6px; cursor:pointer;
+      display:flex; justify-content:space-between; align-items:center;
+    }
+    .note .meta{font-size:13px; color:#333}
+    .note small{display:block; color:#666; margin-top:6px}
+
+    /* Phone */
+    .phone{
+      background: linear-gradient(180deg,#0b0b0e,#111217);
+      padding:18px; border-radius:12px; color:var(--paper);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      text-align:center;
+    }
+    .screen{
+      background:#07070a; border:2px solid rgba(255,255,255,0.03);
+      border-radius:8px; padding:12px; margin-bottom:12px;
+      display:flex; gap:8px; align-items:center; justify-content:center;
+    }
+    #code{width:200px; padding:10px; font-size:20px; text-align:center; border-radius:6px; background:#0b0b0d; color:var(--paper); border:none}
+    .keypad{display:grid; grid-template-columns: repeat(3,1fr); gap:8px; margin-top:12px}
+    .keypad button{
+      padding:12px 8px; font-size:18px; border-radius:8px; border:none; cursor:pointer;
+      background:linear-gradient(180deg,#1b1b1f,#0f0f11); color:var(--paper); box-shadow: inset 0 -2px 0 rgba(0,0,0,0.4);
+    }
+    .controls{display:flex; gap:10px; margin-top:12px; justify-content:center}
+    #receiver{padding:10px 14px; border-radius:10px; background:linear-gradient(180deg,var(--accent),#c64d4d); cursor:pointer; font-weight:700}
+    #receiver.ringing{animation:ring .8s ease-in-out infinite}
+    @keyframes ring{0%{transform:translateY(0)}50%{transform:translateY(-6px)}100%{transform:translateY(0)}}
+
+    .player{margin-top:12px; background:rgba(255,255,255,0.03); padding:10px; border-radius:8px; font-size:14px;}
+    .muted{color:var(--muted); font-size:13px}
+    .help{margin-top:8px; font-size:13px; color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Notebook -->
+    <div class="notebook">
+      <h2>Notebook — Playlists & Codes</h2>
+      <p class="muted">Click a playlist to copy its code to the phone.</p>
+      <div class="note-list" id="noteList">
+        <!-- JS will fill this -->
+      </div>
+
+      <p class="help">Tip: wrong code → static. You control the MP3 files in the <code>music/</code> folder.</p>
+    </div>
+
+    <!-- Phone -->
+    <div class="phone">
+      <h2>Phone Jukebox</h2>
+      <div class="screen">
+        <input id="code" readonly placeholder="Dial a code..." />
+      </div>
+
+      <div class="keypad" id="keypad">
+        <!-- 1-9 then 0 -->
+      </div>
+
+      <div class="controls">
+        <button id="back">⌫</button>
+        <button id="clear">C</button>
+        <div id="receiver">📞 Pick up</div>
+      </div>
+
+      <div class="player" id="playerBox">
+        <div><strong id="nowTitle">Not playing</strong></div>
+        <div class="muted" id="nowInfo">Enter a code or click a notebook item.</div>
+        <audio id="audio" preload="auto" controls style="width:100%; margin-top:8px"></audio>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ======= EDIT THIS MAPPING to match your MP3 filenames in music/ =======
+   Format: "code": { name: "Playlist name", tracks: [{src:"music/filename.mp3", title:"Song title"} , ...] }
+*/
+const playlists = {
+  "80087": {
+    name: "80s Rock",
+    tracks: [
+      { src: "music/80srock_01.mp3", title: "80s Rock — Track 1" },
+      { src: "music/80srock_02.mp3", title: "80s Rock — Track 2" }
+    ]
+  },
+  "12345": {
+    name: "Elevator Vibes",
+    tracks: [
+      { src: "music/elevator.mp3", title: "Smooth Elevator" }
+    ]
+  },
+  "999": {
+    name: "Static / Wrong Number",
+    tracks: [
+      { src: "music/static.mp3", title: "Static" }
+    ]
+  }
+};
+/* ==================================================================== */
+
+const noteList = document.getElementById('noteList');
+const codeInput = document.getElementById('code');
+const keypad = document.getElementById('keypad');
+const receiver = document.getElementById('receiver');
+const audio = document.getElementById('audio');
+const nowTitle = document.getElementById('nowTitle');
+const nowInfo = document.getElementById('nowInfo');
+
+let currentPlaylist = null;
+let trackIndex = 0;
+
+/* build notebook list from mapping */
+function buildNotebook(){
+  noteList.innerHTML = '';
+  for(const [code, p] of Object.entries(playlists)){
+    const div = document.createElement('div');
+    div.className = 'note';
+    div.innerHTML = `<div>
+                       <strong>${p.name}</strong>
+                       <small>${p.tracks.length} track(s)</small>
+                     </div>
+                     <div class="meta">
+                       <div style="font-weight:700">${code}</div>
+                       <small class="muted">click to copy</small>
+                     </div>`;
+    div.dataset.code = code;
+    div.onclick = () => {
+      codeInput.value = code;
+      flash(div);
+    };
+    noteList.appendChild(div);
+  }
+}
+
+/* keypad build */
+function buildKeypad(){
+  const digits = [1,2,3,4,5,6,7,8,9,'*',0,'#'];
+  digits.forEach(d=>{
+    const b = document.createElement('button');
+    b.textContent = d;
+    b.onclick = () => { if(typeof d === 'number') press(d); else if(d === 0) press(0); };
+    keypad.appendChild(b);
+  });
+}
+function press(n){
+  codeInput.value += String(n);
+}
+
+/* back / clear */
+document.getElementById('back').onclick = ()=> {
+  codeInput.value = codeInput.value.slice(0,-1);
+};
+document.getElementById('clear').onclick = ()=> {
+  codeInput.value = '';
+};
+
+/* play when receiver clicked */
+receiver.onclick = async () => {
+  receiver.classList.add('ringing');
+  setTimeout(()=>receiver.classList.remove('ringing'), 900);
+  const code = codeInput.value.trim();
+  if(!code){
+    nowTitle.textContent = "No code entered";
+    nowInfo.textContent = "Type a code or click a notebook entry.";
+    playStatic();
+    return;
+  }
+  if(playlists[code]){
+    currentPlaylist = playlists[code];
+    trackIndex = 0;
+    loadTrack();
+  } else {
+    nowTitle.textContent = "Wrong number";
+    nowInfo.textContent = `Code ${code} not found — playing static.`;
+    playStatic();
+  }
+  codeInput.value = '';
+};
+
+/* load and play a track from currentPlaylist */
+function loadTrack(){
+  if(!currentPlaylist) return;
+  const track = currentPlaylist.tracks[trackIndex];
+  audio.src = track.src;
+  nowTitle.textContent = currentPlaylist.name + " — " + track.title;
+  nowInfo.textContent = `Track ${trackIndex+1} of ${currentPlaylist.tracks.length}`;
+  audio.play().catch(err => {
+    console.warn('Play blocked or error:', err);
+    nowInfo.textContent += ' (Click play if browser blocked autoplay)';
+  });
+}
+
+/* static / wrong number */
+function playStatic(){
+  audio.src = playlists["999"] ? playlists["999"].tracks[0].src : "music/static.mp3";
+  nowTitle.textContent = "Static";
+  nowInfo.textContent = "Wrong number.";
+  audio.play().catch(()=>{});
+}
+
+/* auto-advance */
+audio.addEventListener('ended', ()=>{
+  if(!currentPlaylist) return;
+  trackIndex++;
+  if(trackIndex < currentPlaylist.tracks.length){
+    loadTrack();
+  } else {
+    nowTitle.textContent = "Finished";
+    nowInfo.textContent = "Playlist ended.";
+    currentPlaylist = null;
+  }
+});
+
+/* small highlight animation when clicking notebook */
+function flash(el){
+  const orig = el.style.boxShadow;
+  el.style.boxShadow = "0 6px 20px rgba(0,0,0,0.5)";
+  setTimeout(()=>el.style.boxShadow = orig, 300);
+}
+
+/* init */
+buildNotebook();
+buildKeypad();
+</script>
+</body>
+</html>
